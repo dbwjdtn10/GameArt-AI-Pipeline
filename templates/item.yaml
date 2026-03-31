@@ -1,0 +1,30 @@
+name: "game_item"
+category: "item"
+description: "게임 아이템/아이콘 에셋 생성 템플릿"
+prompt_template: >
+  {style} game item icon, {item_type},
+  {rarity} rarity, {element} element,
+  clean design, transparent background, centered composition
+negative_prompt: "blurry, low quality, watermark, text, background clutter"
+variables:
+  style:
+    description: "아트 스타일"
+    default: "stylized"
+    options: ["stylized", "pixel art", "realistic", "flat design", "hand drawn"]
+  item_type:
+    description: "아이템 종류"
+    default: "magic sword"
+    options: ["magic sword", "healing potion", "shield", "ring", "scroll", "armor"]
+  rarity:
+    description: "희귀도"
+    default: "rare"
+    options: ["common", "uncommon", "rare", "epic", "legendary"]
+  element:
+    description: "속성"
+    default: "fire"
+    options: ["fire", "ice", "lightning", "nature", "dark", "holy"]
+params_override:
+  width: 512
+  height: 512
+  steps: 25
+  cfg_scale: 7.0

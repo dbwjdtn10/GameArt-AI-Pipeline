@@ -1,0 +1,34 @@
+name: "game_character"
+category: "character"
+description: "게임 캐릭터 에셋 생성 템플릿"
+prompt_template: >
+  {style} style game character, {character_class} class,
+  wielding {weapon_type}, {color} color scheme,
+  {mood} atmosphere, high quality game art, transparent background
+negative_prompt: "blurry, low quality, watermark, text, deformed"
+variables:
+  style:
+    description: "아트 스타일"
+    default: "pixel art"
+    options: ["pixel art", "anime", "realistic", "chibi", "low poly"]
+  character_class:
+    description: "캐릭터 직업"
+    default: "warrior"
+    options: ["warrior", "mage", "archer", "rogue", "healer"]
+  weapon_type:
+    description: "무기 종류"
+    default: "sword"
+    options: ["sword", "staff", "bow", "dagger", "shield"]
+  color:
+    description: "주요 색상"
+    default: "blue"
+    options: ["blue", "red", "green", "gold", "purple"]
+  mood:
+    description: "분위기"
+    default: "epic"
+    options: ["epic", "dark", "bright", "mystical", "fierce"]
+params_override:
+  width: 512
+  height: 512
+  steps: 30
+  cfg_scale: 7.5

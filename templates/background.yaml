@@ -1,0 +1,30 @@
+name: "game_background"
+category: "background"
+description: "게임 배경 에셋 생성 템플릿"
+prompt_template: >
+  {style} game background, {scene_type} scene,
+  {time_of_day} lighting, {weather} weather,
+  detailed environment art, wide shot, no characters
+negative_prompt: "blurry, low quality, watermark, text, UI elements"
+variables:
+  style:
+    description: "아트 스타일"
+    default: "fantasy"
+    options: ["fantasy", "sci-fi", "pixel art", "watercolor", "realistic"]
+  scene_type:
+    description: "장면 유형"
+    default: "forest"
+    options: ["forest", "dungeon", "castle", "village", "desert", "ocean"]
+  time_of_day:
+    description: "시간대"
+    default: "daylight"
+    options: ["daylight", "sunset", "night", "dawn", "moonlight"]
+  weather:
+    description: "날씨"
+    default: "clear"
+    options: ["clear", "rainy", "foggy", "snowy", "stormy"]
+params_override:
+  width: 768
+  height: 512
+  steps: 40
+  cfg_scale: 8.0

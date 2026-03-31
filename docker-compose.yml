@@ -1,0 +1,83 @@
+# ============================================
+# GameArt-AI-Pipeline 프로덕션 Docker Compose
+# ============================================
+
+services:
+  # ----------------------------------------
+  # API 서비스: GPU 기반 AI 모델 서빙 서버
+  # ----------------------------------------
+  api:
+    # Dockerfile로부터 이미지 빌드
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gameart-ai-pipeline:latest
+    container_name: gameart-ai-api
+
+    # 포트 매핑: 호스트 8000 → 컨테이너 8000
+    ports:
+      - "8000:8000"
+
+    # 환경변수 설정
+    environment:
+      # 설정 파일 경로 (컨테이너 내부 경로)
+      - CONFIG_PATH=/app/configs/production.yaml
+      # 모델 캐시 디렉토리
+      - MODEL_CACHE_DIR=/app/model_cache
+      # CUDA 디바이스 설정 (모든 GPU 사용)
+      - NVIDIA_VISIBLE_DEVICES=all
+      # 로그 레벨
+      - LOG_LEVEL=info
+
+    # 볼륨 마운트 설정
+    volumes:
+      # 모델 캐시: 다운로드된 AI 모델 영속 저장 (재시작 시 재다운로드 방지)
+      - model_cache:/app/model_cache
+      # 데이터 디렉토리: 입력 데이터 및 학습 데이터
+      - data_volume:/app/data
+      # 출력 디렉토리: 생성된 게임 아트 결과물 저장
+      - output_volume:/app/outputs
+      # 설정 파일 (호스트의 configs 디렉토리를 읽기 전용으로 마운트)
+      - ./configs:/app/configs:ro
+
+    # GPU 리소스 할당 (NVIDIA GPU 1개 할당)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1              # GPU 개수 (필요 시 'all'로 변경)
+              capabilities: [gpu]
+
+    # 헬스체크: API 서버 상태 주기적 확인
+    # - start_period: 모델 초기 로딩 시간 고려하여 120초로 설정
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s        # 검사 주기
+      timeout: 10s         # 타임아웃
+      retries: 3           # 실패 허용 횟수
+      start_period: 120s   # 초기 기동 대기 시간 (모델 로딩 고려)
+
+    # 컨테이너 자동 재시작 정책 (수동 중지 외에는 항상 재시작)
+    restart: unless-stopped
+
+    # 로깅 설정 (디스크 과점유 방지)
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"    # 로그 파일 최대 크기
+        max-file: "5"      # 로그 파일 최대 개수
+
+# ----------------------------------------
+# 네임드 볼륨 정의
+# ----------------------------------------
+volumes:
+  # AI 모델 캐시 저장소 (HuggingFace, 커스텀 모델 등)
+  model_cache:
+    driver: local
+  # 입력 데이터 저장소
+  data_volume:
+    driver: local
+  # 생성 결과물 저장소
+  output_volume:
+    driver: local
