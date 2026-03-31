@@ -1,7 +1,7 @@
 """
-api_server_v2.py
-FastAPI 기반 Stable Diffusion 추론 서버 v2
-- img2img, inpaint, ControlNet(canny/depth), LoRA 핫스왑 지원
+api_server.py
+FastAPI 기반 Stable Diffusion 추론 서버
+- txt2img, img2img, inpaint, ControlNet(canny/depth), LoRA 핫스왑 지원
 - 단일 파일 구성, Pydantic v2 스키마, 한국어 주석
 """
 
@@ -16,6 +16,7 @@ from typing import Optional
 import torch
 from PIL import Image
 from diffusers import (
+    StableDiffusionPipeline,
     StableDiffusionImg2ImgPipeline,
     StableDiffusionInpaintPipeline,
     StableDiffusionControlNetPipeline,
@@ -56,6 +57,7 @@ class ModelManager:
     def __init__(self) -> None:
         self.model_id: str = DEFAULT_MODEL_ID
         # 각 파이프라인은 최초 요청 시 lazy 로딩
+        self.pipe_txt2img: Optional[StableDiffusionPipeline] = None
         self.pipe_img2img: Optional[StableDiffusionImg2ImgPipeline] = None
         self.pipe_inpaint: Optional[StableDiffusionInpaintPipeline] = None
         self.pipe_controlnet: dict[str, StableDiffusionControlNetPipeline] = {}
@@ -77,6 +79,18 @@ class ModelManager:
             logger.info("기존 LoRA 자동 적용: %s", lora_path)
 
     # ---- 파이프라인 초기화 헬퍼 ----
+
+    def get_txt2img(self) -> StableDiffusionPipeline:
+        """txt2img 파이프라인을 반환한다. 미로딩 시 자동 초기화."""
+        if self.pipe_txt2img is None:
+            with self._lock:
+                if self.pipe_txt2img is None:
+                    logger.info("txt2img 파이프라인 로딩 중: %s", self.model_id)
+                    self.pipe_txt2img = StableDiffusionPipeline.from_pretrained(
+                        self.model_id, torch_dtype=DTYPE
+                    ).to(DEVICE)
+                    self._apply_loaded_loras(self.pipe_txt2img)
+        return self.pipe_txt2img
 
     def get_img2img(self) -> StableDiffusionImg2ImgPipeline:
         """img2img 파이프라인을 반환한다. 미로딩 시 자동 초기화.
@@ -143,6 +157,8 @@ class ModelManager:
 
     def all_pipelines(self):
         """현재 로딩된 모든 파이프라인을 순회한다."""
+        if self.pipe_txt2img is not None:
+            yield self.pipe_txt2img
         if self.pipe_img2img is not None:
             yield self.pipe_img2img
         if self.pipe_inpaint is not None:
@@ -152,6 +168,8 @@ class ModelManager:
     def loaded_pipeline_names(self) -> list[str]:
         """초기화된 파이프라인 이름 목록을 반환한다."""
         names: list[str] = []
+        if self.pipe_txt2img is not None:
+            names.append("txt2img")
         if self.pipe_img2img is not None:
             names.append("img2img")
         if self.pipe_inpaint is not None:
@@ -353,6 +371,49 @@ app = FastAPI(
 # async def + 동기 블로킹 호출은 이벤트 루프를 차단하므로 제거.
 # ──────────────────────────────────────────────
 
+class HealthResponse(BaseModel):
+    """헬스체크 응답."""
+    model_config = ConfigDict(strict=True)
+    status: str
+    device: str
+    lora_loaded: bool
+
+
+class Txt2ImgRequest(CommonParams):
+    """txt2img 요청 스키마 — 프롬프트만으로 이미지를 생성한다."""
+    pass
+
+
+@app.get("/health", response_model=HealthResponse, summary="헬스체크")
+async def health_check():
+    """서버 상태, 디바이스, LoRA 로딩 여부를 반환한다."""
+    return HealthResponse(
+        status="ok",
+        device=DEVICE,
+        lora_loaded=len(manager.loaded_loras) > 0,
+    )
+
+
+@app.post("/txt2img", response_model=ImageResponse, summary="텍스트-to-이미지 생성")
+def txt2img(req: Txt2ImgRequest):
+    """프롬프트 기반 이미지 생성."""
+    pipe = manager.get_txt2img()
+    seed = make_seed(req.seed)
+    generator = make_generator(seed)
+
+    result = pipe(
+        prompt=req.prompt,
+        negative_prompt=req.negative_prompt,
+        width=req.width,
+        height=req.height,
+        num_inference_steps=req.steps,
+        guidance_scale=req.cfg_scale,
+        generator=generator,
+    )
+    output_image: Image.Image = result.images[0]
+    return ImageResponse(image=encode_image_to_base64(output_image), seed=seed)
+
+
 @app.get("/models", response_model=ModelsResponse, summary="로딩된 모델 조회")
 async def get_models():
     """현재 로딩된 베이스 모델, LoRA, 파이프라인 목록을 반환한다.
@@ -465,7 +526,7 @@ def controlnet(req: ControlNetRequest):
 # ──────────────────────────────────────────────
 if __name__ == "__main__":
     uvicorn.run(
-        "api_server_v2:app",
+        "api_server:app",
         host="0.0.0.0",
         port=8000,
         reload=False,

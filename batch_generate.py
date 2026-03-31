@@ -123,9 +123,8 @@ class ConfigLoader:
     @staticmethod
     def load(config_path: str = "config.yaml") -> GenerationConfig:
         """
-        config.yaml의 model 섹션을 읽어 GenerationConfig 반환.
-        파일 부재 시 기본값 폴백 + 경고 로그.
-        api_key가 없으면 환경변수 IMAGE_API_KEY도 확인.
+        config.yaml의 server/batch 섹션을 읽어 GenerationConfig 반환.
+        로컬 FastAPI 서버(api_server.py)의 /txt2img 엔드포인트를 호출한다.
         """
         path = Path(config_path)
         if not path.exists():
@@ -139,46 +138,31 @@ class ConfigLoader:
             logger.error("config.yaml 파싱 실패: %s", e)
             return ConfigLoader._get_defaults()
 
-        model_section = raw.get("model", {})
+        server_section = raw.get("server", {})
+        batch_section = raw.get("batch", {})
 
-        api_key = model_section.get("api_key", "")
-        # 환경변수 폴백
-        if not api_key:
-            api_key = os.environ.get("IMAGE_API_KEY", "")
-
-        if not api_key:
-            logger.error(
-                "API 키가 설정되지 않았습니다. "
-                "config.yaml의 model.api_key 또는 환경변수 IMAGE_API_KEY를 설정하세요."
-            )
-            sys.exit(1)
-
-        default_params = model_section.get("default_params", {
-            "width": 1024, "height": 1024, "steps": 30, "cfg_scale": 7.0,
-        })
+        host = server_section.get("host", "localhost")
+        port = server_section.get("port", 8000)
+        api_endpoint = f"http://{host}:{port}/txt2img"
 
         return GenerationConfig(
-            api_endpoint=model_section.get("api_endpoint", "https://api.example.com/v1/images/generations"),
-            api_key=api_key,
-            model_name=model_section.get("model_name", "stable-diffusion-xl"),
-            default_params=default_params,
+            api_endpoint=api_endpoint,
+            api_key="",  # 로컬 서버는 인증 불필요
+            model_name=raw.get("model", {}).get("pretrained_model_name", "stable-diffusion-v1-5"),
+            default_params={
+                "width": 512, "height": 512, "steps": 30, "cfg_scale": 7.5,
+            },
+            concurrency=batch_section.get("max_concurrent", 2),
+            max_retries=batch_section.get("retry_count", 3),
         )
 
     @staticmethod
     def _get_defaults() -> GenerationConfig:
-        """config.yaml 없을 때 사용할 기본 설정 (api_key는 환경변수에서 시도)"""
-        api_key = os.environ.get("IMAGE_API_KEY", "")
-        if not api_key:
-            logger.error(
-                "API 키가 설정되지 않았습니다. "
-                "config.yaml을 생성하거나 환경변수 IMAGE_API_KEY를 설정하세요."
-            )
-            sys.exit(1)
-
+        """config.yaml 없을 때 사용할 기본 설정"""
         return GenerationConfig(
-            api_endpoint="https://api.example.com/v1/images/generations",
-            api_key=api_key,
-            model_name="stable-diffusion-xl",
+            api_endpoint="http://localhost:8000/txt2img",
+            api_key="",
+            model_name="stable-diffusion-v1-5",
         )
 
 
@@ -471,13 +455,11 @@ class BatchGenerator:
         실제 API 호출.
         POST 요청 → 이미지 바이트 + 응답 메타데이터 반환.
         """
-        headers = {
-            "Authorization": f"Bearer {self.config.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Content-Type": "application/json"}
+        if self.config.api_key:
+            headers["Authorization"] = f"Bearer {self.config.api_key}"
 
         payload = {
-            "model": self.config.model_name,
             "prompt": task.resolved_prompt,
             "negative_prompt": task.template.negative_prompt,
             **task.params,
